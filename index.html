@@ -95,6 +95,42 @@ foreach ($name in $cands) {
     }
 }</pre>
 
+<h2>4. 若 IT 說「帳號就是 DN」：換驗證方式與 636 再試</h2>
+<p class="note">用單純帳號當 Bind 名稱，分別試 636 加密連線，以及 Windows 整合驗證（Negotiate、NTLM，需填 NetBIOS 網域名稱）。</p>
+<p><button data-t="s4">複製</button></p>
+<pre id="s4">Add-Type -AssemblyName System.DirectoryServices.Protocols
+$server = Read-Host "LDAP server (hostname)"
+$user = Read-Host "Account"
+$domain = Read-Host "NetBIOS domain (optional, Enter to skip)"
+$sec = Read-Host "Password" -AsSecureString
+$pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+$tests = @(
+    @{p=636; ssl=$true;  a='Basic';     u=$user;       d=''},
+    @{p=389; ssl=$false; a='Negotiate'; u=$user;       d=$domain},
+    @{p=389; ssl=$false; a='Ntlm';      u=$user;       d=$domain},
+    @{p=636; ssl=$true;  a='Basic';     u="uid=$user"; d=''}
+)
+foreach ($t in $tests) {
+    $id = New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier($server, $t.p)
+    $conn = New-Object System.DirectoryServices.Protocols.LdapConnection($id)
+    $conn.SessionOptions.ProtocolVersion = 3
+    if ($t.ssl) {
+        $conn.SessionOptions.SecureSocketLayer = $true
+        $conn.SessionOptions.VerifyServerCertificate = { param($ldap, $cert) $true }
+    }
+    $conn.AuthType = $t.a
+    $conn.Timeout = [TimeSpan]::FromSeconds(8)
+    if ($t.d) { $conn.Credential = New-Object System.Net.NetworkCredential($t.u, $pw, $t.d) }
+    else { $conn.Credential = New-Object System.Net.NetworkCredential($t.u, $pw) }
+    $label = "$($t.a) port=$($t.p) user=$($t.u) domain=$($t.d)"
+    try {
+        $conn.Bind()
+        "[OK] $label"
+    } catch {
+        "[FAIL] $label -> $($_.Exception.Message)"
+    }
+}</pre>
+
 <script>
 document.querySelectorAll("button[data-t]").forEach(function(b){
   b.addEventListener("click", function(){
