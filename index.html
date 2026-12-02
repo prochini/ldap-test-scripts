@@ -68,6 +68,33 @@ try {
     "[FAIL] $($_.Exception.Message)"
 }</pre>
 
+<h2>3. 一次試多種 Bind 寫法（只輸入一次密碼）</h2>
+<p class="note">依序嘗試 <code>uid=帳號</code>、<code>cn=帳號</code>、<code>帳號</code>、<code>帳號@網域</code>、<code>網域\帳號</code>，看哪一種不會回 Invalid DN Syntax。網域沒填就跳過後兩種。</p>
+<p><button data-t="s3">複製</button></p>
+<pre id="s3">Add-Type -AssemblyName System.DirectoryServices.Protocols
+$server = Read-Host "LDAP server (hostname)"
+$user = Read-Host "Account"
+$domain = Read-Host "Domain (optional, e.g. vghks.gov.tw, Enter to skip)"
+$sec = Read-Host "Password" -AsSecureString
+$pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+$cands = @("uid=$user", "cn=$user", $user)
+if ($domain) { $cands += "$user@$domain"; $cands += ($domain.Split('.')[0].ToUpper() + "\" + $user) }
+foreach ($name in $cands) {
+    $id = New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier($server, 389)
+    $conn = New-Object System.DirectoryServices.Protocols.LdapConnection($id)
+    $conn.SessionOptions.ProtocolVersion = 3
+    $conn.AuthType = 'Basic'
+    $conn.Timeout = [TimeSpan]::FromSeconds(8)
+    $conn.Credential = New-Object System.Net.NetworkCredential($name, $pw)
+    try {
+        $conn.Bind()
+        "[OK] $name"
+        break
+    } catch {
+        "[FAIL] $name -> $($_.Exception.Message)"
+    }
+}</pre>
+
 <script>
 document.querySelectorAll("button[data-t]").forEach(function(b){
   b.addEventListener("click", function(){
