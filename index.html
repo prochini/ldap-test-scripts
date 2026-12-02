@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LDAP 測試腳本</title>
+<style>
+body{font-family:system-ui,"Microsoft JhengHei",sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#222}
+h2{margin-top:2rem}
+pre{background:#1e1e1e;color:#e6e6e6;padding:1rem;border-radius:8px;overflow:auto;font-size:13px;line-height:1.5}
+button{padding:.5rem 1rem;font-size:15px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer}
+button.ok{background:#16a34a}
+p.note{color:#555}
+code{background:#eee;padding:0 4px;border-radius:3px}
+</style>
+</head>
+<body>
+<h1>LDAP 測試腳本</h1>
+<p class="note">按「複製」後，在記事本貼上並存成 <code>.ps1</code>，再用 <code>powershell -ExecutionPolicy Bypass -File 檔名.ps1</code> 執行。主機、帳號、密碼都在執行時才輸入，頁面不含任何內部資訊。</p>
+
+<h2>1. 找使用者的完整 DN（匿名搜尋）</h2>
+<p><button data-t="s1">複製</button></p>
+<pre id="s1">Add-Type -AssemblyName System.DirectoryServices.Protocols
+$server = Read-Host "LDAP server (hostname)"
+$user = Read-Host "Account"
+$id = New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier($server, 389)
+$conn = New-Object System.DirectoryServices.Protocols.LdapConnection($id)
+$conn.SessionOptions.ProtocolVersion = 3
+$conn.AuthType = 'Anonymous'
+$conn.Timeout = [TimeSpan]::FromSeconds(8)
+$bases = @("", "dc=gov,dc=tw", "o=vghks")
+$filters = @("(uid=$user)", "(cn=$user)", "(sAMAccountName=$user)")
+foreach ($b in $bases) {
+    foreach ($f in $filters) {
+        try {
+            $req = New-Object System.DirectoryServices.Protocols.SearchRequest($b, $f, "Subtree", @("dn"))
+            $resp = $conn.SendRequest($req)
+            "[base=$b filter=$f] found $($resp.Entries.Count)"
+            foreach ($e in $resp.Entries) { "  DN: " + $e.DistinguishedName }
+        } catch {
+            "[base=$b filter=$f] FAIL: $($_.Exception.Message)"
+        }
+    }
+}</pre>
+
+<h2>2. 用完整 DN 登入，並列出 rootDSE（取得 BaseDn）</h2>
+<p><button data-t="s2">複製</button></p>
+<pre id="s2">Add-Type -AssemblyName System.DirectoryServices.Protocols
+$server = Read-Host "LDAP server (hostname)"
+$dn = Read-Host "Bind DN (full DN, or account to try)"
+$sec = Read-Host "Password" -AsSecureString
+$pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+$id = New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier($server, 389)
+$conn = New-Object System.DirectoryServices.Protocols.LdapConnection($id)
+$conn.SessionOptions.ProtocolVersion = 3
+$conn.AuthType = 'Basic'
+$conn.Timeout = [TimeSpan]::FromSeconds(8)
+$conn.Credential = New-Object System.Net.NetworkCredential($dn, $pw)
+try {
+    $conn.Bind()
+    "[OK] bind succeeded: $dn"
+    $req = New-Object System.DirectoryServices.Protocols.SearchRequest("", "(objectClass=*)", "Base", @("*", "+"))
+    $resp = $conn.SendRequest($req)
+    foreach ($attr in $resp.Entries[0].Attributes.Values) {
+        "$($attr.Name): " + (($attr.GetValues([string])) -join " | ")
+    }
+} catch {
+    "[FAIL] $($_.Exception.Message)"
+}</pre>
+
+<script>
+document.querySelectorAll("button[data-t]").forEach(function(b){
+  b.addEventListener("click", function(){
+    var text = document.getElementById(b.dataset.t).textContent;
+    var done = function(){ b.textContent="已複製"; b.classList.add("ok"); setTimeout(function(){b.textContent="複製";b.classList.remove("ok");},1500); };
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done); }
+    else { var t=document.createElement("textarea"); t.value=text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); done(); }
+  });
+});
+</script>
+</body>
+</html>
